@@ -1,6 +1,8 @@
 import React, {Component} from "react";
 import {ProgressComponent} from "../../../progress";
 import {SettingsInput} from "./world_settings/settingsInput";
+import api from "../../../../api";
+import "./dimensionPruningTab.css";
 
 export function getDimensionDisplayName(identifier) {
     switch (identifier) {
@@ -68,6 +70,75 @@ function getDimensionColor(identifier) {
 
 export class DimensionPruningTab extends Component {
     app = this.props.app;
+
+    // Map-based pruning editor (Java input only), served by the Electron app and shown in an iframe
+    state = {pruneUrl: undefined, pruneUnavailable: false, showNumbers: false};
+    pruneFrame = React.createRef();
+    currentKey = null;
+    lastPosted = undefined;
+
+    componentDidMount() {
+        window.addEventListener("message", this.onPruneMessage);
+        let self = this;
+        api.send({type: "flow", method: "prune_open", dim: this.currentKey ?? "minecraft:overworld"}, function (message) {
+            if (message.type === "response") {
+                self.setState({pruneUrl: message.output.url});
+            } else if (message.type === "error") {
+                self.setState({pruneUnavailable: true});
+            }
+        });
+    }
+
+    componentWillUnmount() {
+        window.removeEventListener("message", this.onPruneMessage);
+    }
+
+    componentDidUpdate() {
+        this.postPruning(false);
+    }
+
+    postPruning = (force) => {
+        let frame = this.pruneFrame.current;
+        if (!frame || !frame.contentWindow || !this.state.pruneUrl || !this.currentKey) return;
+        let message = {
+            source: "chunker", type: "pruning", dim: this.currentKey,
+            config: this.app.state.pruningSettings[this.currentKey] ?? null
+        };
+        let json = JSON.stringify(message);
+        if (!force && json === this.lastPosted) return;
+        this.lastPosted = json;
+        frame.contentWindow.postMessage(message, new URL(this.state.pruneUrl).origin);
+    };
+
+    onPruneMessage = (event) => {
+        let frame = this.pruneFrame.current;
+        if (!frame || event.source !== frame.contentWindow || !this.state.pruneUrl) return;
+        if (event.origin !== new URL(this.state.pruneUrl).origin) return;
+        let data = event.data;
+        if (!data || data.source !== "chunk-prune") return;
+        if (data.type === "ready") {
+            this.postPruning(true);
+        } else if (data.type === "change" && data.dim) {
+            let config = data.config ? {
+                include: !!data.config.include,
+                regions: (data.config.regions ?? []).map(region => {
+                    let clean = {
+                        minChunkX: Math.trunc(region.minChunkX), minChunkZ: Math.trunc(region.minChunkZ),
+                        maxChunkX: Math.trunc(region.maxChunkX), maxChunkZ: Math.trunc(region.maxChunkZ)
+                    };
+                    if (typeof region.name === "string" && region.name) clean.name = region.name.slice(0, 100);
+                    return clean;
+                })
+            } : null;
+            // Remember what the editor already shows, so it isn't sent straight back
+            this.lastPosted = JSON.stringify({source: "chunker", type: "pruning", dim: data.dim, config: config});
+            this.app.setState((prevState) => {
+                let pruningSettingsClone = JSON.parse(JSON.stringify(prevState.pruningSettings));
+                pruningSettingsClone[data.dim] = config;
+                return {pruningSettings: pruningSettingsClone};
+            });
+        }
+    };
 
     validateSetting = (tab, setting) => {
         if (setting.type !== "Int32") return; // Don't validate any other settings
@@ -423,6 +494,8 @@ export class DimensionPruningTab extends Component {
         // Dimensions which are new can't have pruning settings (since there is no existing data)
         let mappingKey = isCustomTab ? null : tab;
         let pruningSettings = mappingKey ? this.getOptions(mappingKey) : [];
+        this.currentKey = mappingKey ?? null;
+        let showMap = !!(mappingKey && this.state.pruneUrl && !this.state.pruneUnavailable);
 
         let tabs = (this.app.state.settings?.dimensions ?? []).map(identifier => ({
             id: identifier, label: getDimensionDisplayName(identifier), raw: !isVanillaDimension(identifier)
@@ -466,7 +539,20 @@ export class DimensionPruningTab extends Component {
                                 <SettingsInput base={this.toDimensionOption(mappingKey)}
                                                name={"Output Dimension"}
                                                onChange={(name, value) => this.updateSetting(mappingKey, name, value)}/>}
-                            {pruningSettings.map(setting => (
+                            {showMap &&
+                                <div className="prune_map">
+                                    <div className="prune_map_head">
+                                        <span><strong>Chunk pruning:</strong> mark the parts of the world to convert. The
+                                            rest is left out, which makes the Bedrock world smaller.</span>
+                                        <button className="prune_numbers_toggle"
+                                                onClick={() => this.setState((s) => ({showNumbers: !s.showNumbers}))}>
+                                            {this.state.showNumbers ? "Hide chunk numbers" : "Edit as chunk numbers"}
+                                        </button>
+                                    </div>
+                                    <iframe ref={this.pruneFrame} className="prune_frame" src={this.state.pruneUrl}
+                                            title="Chunk pruning map"/>
+                                </div>}
+                            {(!showMap || this.state.showNumbers) && pruningSettings.map(setting => (
                                 <SettingsInput key={setting.name + ":" + setting.region} base={setting}
                                                name={setting.display}
                                                onChange={(name, value) => this.updateSetting(mappingKey, name, value, setting)}

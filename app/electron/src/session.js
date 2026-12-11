@@ -309,6 +309,9 @@ export class Session {
             case "pregen_open":
                 await this.openPregen(data.requestId);
                 break;
+            case "prune_open":
+                await this.openPregen(data.requestId, data.dim ?? "minecraft:overworld");
+                break;
             case "pregen_status":
                 this.sendMessage({
                     requestId: data.requestId,
@@ -432,14 +435,17 @@ export class Session {
         });
     }
 
-    async openPregen(requestId) {
+    // Opens the chunk pre-generation page, or with pruneDim, the map-based pruning editor for that dimension
+    async openPregen(requestId, pruneDim) {
         // Pre-generation works on Chunker's own copy of the world, so the original is never changed
         let worldInputPath = path.resolve(path.join(this._sessionPath, "input"));
         if (!fs.existsSync(path.join(worldInputPath, "level.dat"))) {
             this.sendMessage({
                 requestId: requestId,
                 type: "error",
-                error: "Chunk pre-generation needs a Java Edition world (no level.dat was found)."
+                error: pruneDim
+                    ? "The pruning map needs a Java Edition world."
+                    : "Chunk pre-generation needs a Java Edition world (no level.dat was found)."
             });
             return;
         }
@@ -447,7 +453,8 @@ export class Session {
         try {
             let server = await getPregenServer();
             server.allow(worldInputPath);
-            this.sendMessage({requestId: requestId, type: "response", output: {url: server.url(worldInputPath)}});
+            let url = pruneDim ? server.pruneUrl(worldInputPath, pruneDim) : server.url(worldInputPath);
+            this.sendMessage({requestId: requestId, type: "response", output: {url: url}});
         } catch (e) {
             log.error("Failed to start pregen server", e);
             this.sendMessage({

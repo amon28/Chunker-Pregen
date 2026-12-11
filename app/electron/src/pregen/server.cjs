@@ -52,7 +52,28 @@ class PregenServer {
     return `http://127.0.0.1:${this.port}/${this.token}/?embed=1&dir=${encodeURIComponent(dir)}`;
   }
 
+  // The map-based pruning editor for one dimension of the world.
+  pruneUrl(dir, dim) {
+    return `http://127.0.0.1:${this.port}/${this.token}/prune.html?dir=${encodeURIComponent(dir)}&dim=${encodeURIComponent(dim || 'minecraft:overworld')}`;
+  }
+
   allow(dir) { this.allowed.add(path.resolve(dir)); }
+
+  // Per region, the size of every chunk in 4 KiB sectors (from the region header), for size estimates.
+  async chunkSizes(dir, dim) {
+    const regs = region.listRegions(world.regionDir(dir, dim));
+    return Promise.all(regs.map(async (g) => {
+      const out = Buffer.alloc(1024);
+      let fh;
+      try {
+        fh = await fsp.open(g.file, 'r');
+        const head = Buffer.alloc(4096);
+        const { bytesRead } = await fh.read(head, 0, 4096, 0);
+        for (let i = 0; i < 1024 && i * 4 + 3 < bytesRead; i++) out[i] = head[i * 4 + 3];
+      } catch {} finally { if (fh) await fh.close(); }
+      return { rx: g.rx, rz: g.rz, sectors: out.toString('base64') };
+    }));
+  }
 
   // Forget a world (its Chunker session closed). Stops a run on it first.
   async release(dir) {
@@ -216,6 +237,9 @@ class PregenServer {
       if (p === '/api/regions') {
         const regs = region.listRegions(world.regionDir(this.checkDir(q.dir), q.dim));
         return this.send(res, 200, { regions: regs.map((g) => ({ rx: g.rx, rz: g.rz, v: `${g.size}-${Math.floor(g.mtime)}` })), totalBytes: regs.reduce((a, g) => a + g.size, 0) });
+      }
+      if (p === '/api/sizes') {
+        return this.send(res, 200, { regions: await this.chunkSizes(this.checkDir(q.dir), q.dim) });
       }
       if (p === '/api/region') {
         const r = await this.getRegion(this.checkDir(q.dir), q.dim, Number(q.rx), Number(q.rz), Number(q.pri) || 10);

@@ -10,6 +10,13 @@ A fork of [HiveGamesOSS/Chunker](https://github.com/HiveGamesOSS/Chunker) (MIT l
   "Pre-generate Chunks" step fills in chunks around a point with the official Minecraft server, with a
   live map. It works on Chunker's own copy of the world, so the original is never changed. Code is in
   `app/electron/src/pregen/`.
+- **Pruning on a map**: in Settings → Dimensions/Pruning, Java worlds get a map where you drag boxes
+  around the parts to convert (or to leave out), with a live count of kept chunks and the estimated
+  Bedrock world size. It edits Chunker's normal pruning settings ("Edit as chunk numbers" shows them).
+  Code: `app/electron/src/pregen/public/prune.*` and `dimensionPruningTab.js`.
+- **No seam at the edge of a converted world**: converted chunks get the blending version Bedrock
+  1.26.70 expects, so the terrain Bedrock generates past the edge continues the Java terrain instead of
+  being reshaped.
 
 ## Run it
 
