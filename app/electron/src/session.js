@@ -6,6 +6,21 @@ import fs from "fs-extra"
 import {copyRecursive, countFiles, detectArchiveType, extractTar, extractZip, zipRecursive} from "./util.js";
 import {download} from "electron-dl";
 import log from "electron-log";
+import pregen from "./pregen/server.cjs";
+
+// One chunk pre-generation server is shared by every window / session
+let pregenServer = null;
+
+const getPregenServer = async () => {
+    if (!pregenServer) {
+        pregenServer = new pregen.PregenServer({dataDir: path.join(app.getPath("userData"), "pregen"), log: log});
+        app.on("before-quit", () => {
+            pregenServer?.stop().catch((e) => log.error("Failed to stop pregen server", e));
+        });
+    }
+    await pregenServer.start();
+    return pregenServer;
+};
 
 export class Session {
     _sessions = null;
@@ -232,6 +247,15 @@ export class Session {
     }
 
     async onClose(errorCode) {
+        // Stop any chunk pre-generation on this session's world before its files are deleted
+        if (pregenServer && this._sessionPath) {
+            try {
+                await pregenServer.release(path.join(this._sessionPath, "input"));
+            } catch (e) {
+                log.error("Failed to release pregen world", e);
+            }
+        }
+
         // Remove output
         if (this._sessionPath) {
             log.log("Deleting session data: ", this._sessionID);
@@ -281,6 +305,16 @@ export class Session {
                 break;
             case "get_biomes":
                 this.getBiomes(data.outputType, data.requestId);
+                break;
+            case "pregen_open":
+                await this.openPregen(data.requestId);
+                break;
+            case "pregen_status":
+                this.sendMessage({
+                    requestId: data.requestId,
+                    type: "response",
+                    output: {running: !!pregenServer && pregenServer.isRunning(path.join(this._sessionPath, "input"))}
+                });
                 break;
             default:
                 log.log("Unhandled flow message ", data.method, ", full message: ", data);
@@ -396,6 +430,33 @@ export class Session {
             inputPath: path.join(this._sessionPath, "input"),
             outputType: outputType
         });
+    }
+
+    async openPregen(requestId) {
+        // Pre-generation works on Chunker's own copy of the world, so the original is never changed
+        let worldInputPath = path.resolve(path.join(this._sessionPath, "input"));
+        if (!fs.existsSync(path.join(worldInputPath, "level.dat"))) {
+            this.sendMessage({
+                requestId: requestId,
+                type: "error",
+                error: "Chunk pre-generation needs a Java Edition world (no level.dat was found)."
+            });
+            return;
+        }
+
+        try {
+            let server = await getPregenServer();
+            server.allow(worldInputPath);
+            this.sendMessage({requestId: requestId, type: "response", output: {url: server.url(worldInputPath)}});
+        } catch (e) {
+            log.error("Failed to start pregen server", e);
+            this.sendMessage({
+                requestId: requestId,
+                type: "error",
+                error: "Failed to start chunk pre-generation.",
+                stackTrace: e.stack.toString() + "\n"
+            });
+        }
     }
 
     async cancelTask(requestId) {

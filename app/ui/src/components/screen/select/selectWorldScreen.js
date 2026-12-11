@@ -1,6 +1,7 @@
 import React from "react";
 import {BaseScreen} from "../baseScreen";
 import {ModeScreen} from "../mode/modeScreen";
+import {PregenScreen} from "../pregen/pregenScreen";
 import api from "../../../api";
 import {Round2DP} from "../../progress";
 
@@ -237,6 +238,12 @@ export class SelectWorldScreen extends BaseScreen {
                     self.setState({
                         detecting: false
                     });
+
+                    // Java worlds get the optional chunk pre-generation step first (it reads settings after)
+                    if (message.output?.version?.input?.id?.startsWith("JAVA")) {
+                        self.app.setScreen(PregenScreen);
+                        return;
+                    }
                     self.app.generateSettings();
                     self.nextScreen();
                 } else if (message.type === "progress") {

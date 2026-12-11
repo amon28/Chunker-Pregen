@@ -24,6 +24,9 @@
     "npmRebuild": false,
     "productName": "Chunker",
     "appId": "app.Chunker",
+    "asarUnpack": [
+      "src/pregen/**"
+    ],
     "icon": "../ui/build/favicon.png",
     "win": {
       "target": [

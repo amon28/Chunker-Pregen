@@ -1,0 +1,16 @@
+.pregen .pregen_content {
+    padding: 0;
+    overflow: hidden;
+}
+
+.pregen .pregen_frame {
+    display: block;
+    width: 100%;
+    height: max(560px, calc(100vh - 330px));
+    border: 0;
+}
+
+.pregen .pregen_message {
+    padding: 40px 20px;
+    text-align: center;
+}
