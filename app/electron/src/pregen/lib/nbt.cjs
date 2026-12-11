@@ -1,23 +1,24 @@
 'use strict';
-// Minimal big-endian NBT reader (Java Edition). Long arrays stay as raw Buffers
-// ({longs: Buffer, n}) so heightmaps and block states can be unpacked lazily.
+// Minimal NBT reader: big-endian (Java Edition), or little-endian with le = true (Bedrock level.dat).
+// Long arrays stay as raw Buffers ({longs: Buffer, n}) so heightmaps and block states can be unpacked lazily.
 const zlib = require('zlib');
 
-function parse(buf) {
+function parse(buf, le = false) {
   let p = 0;
+  const E = le ? 'LE' : 'BE';
   const u8 = () => buf[p++];
-  const i16 = () => { const v = buf.readInt16BE(p); p += 2; return v; };
-  const u16 = () => { const v = buf.readUInt16BE(p); p += 2; return v; };
-  const i32 = () => { const v = buf.readInt32BE(p); p += 4; return v; };
+  const i16 = () => { const v = buf['readInt16' + E](p); p += 2; return v; };
+  const u16 = () => { const v = buf['readUInt16' + E](p); p += 2; return v; };
+  const i32 = () => { const v = buf['readInt32' + E](p); p += 4; return v; };
   const str = () => { const n = u16(); const s = buf.toString('utf8', p, p + n); p += n; return s; };
   function payload(t) {
     switch (t) {
       case 1: { const v = buf.readInt8(p); p += 1; return v; }
       case 2: return i16();
       case 3: return i32();
-      case 4: { const v = Number(buf.readBigInt64BE(p)); p += 8; return v; }
-      case 5: { const v = buf.readFloatBE(p); p += 4; return v; }
-      case 6: { const v = buf.readDoubleBE(p); p += 8; return v; }
+      case 4: { const v = Number(buf['readBigInt64' + E](p)); p += 8; return v; }
+      case 5: { const v = buf['readFloat' + E](p); p += 4; return v; }
+      case 6: { const v = buf['readDouble' + E](p); p += 8; return v; }
       case 7: { const n = i32(); const v = buf.subarray(p, p + n); p += n; return v; }
       case 8: return str();
       case 9: { const et = u8(); const n = i32(); const a = new Array(Math.max(n, 0)); for (let i = 0; i < n; i++) a[i] = payload(et); return a; }

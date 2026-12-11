@@ -439,12 +439,22 @@ export class Session {
     async openPregen(requestId, pruneDim) {
         // Pre-generation works on Chunker's own copy of the world, so the original is never changed
         let worldInputPath = path.resolve(path.join(this._sessionPath, "input"));
+        if (pruneDim && !fs.existsSync(path.join(worldInputPath, "level.dat"))) {
+            // Some archives (.mcworld / .zip) hold the world inside a single subfolder
+            try {
+                let sub = (await fs.readdir(worldInputPath, {withFileTypes: true}))
+                    .find(e => e.isDirectory() && fs.existsSync(path.join(worldInputPath, e.name, "level.dat")));
+                if (sub) worldInputPath = path.join(worldInputPath, sub.name);
+            } catch (e) {
+                // Leave the path as is; the check below reports it
+            }
+        }
         if (!fs.existsSync(path.join(worldInputPath, "level.dat"))) {
             this.sendMessage({
                 requestId: requestId,
                 type: "error",
                 error: pruneDim
-                    ? "The pruning map needs a Java Edition world."
+                    ? "The pruning map needs a world folder with a level.dat."
                     : "Chunk pre-generation needs a Java Edition world (no level.dat was found)."
             });
             return;
@@ -452,7 +462,8 @@ export class Session {
 
         try {
             let server = await getPregenServer();
-            server.allow(worldInputPath);
+            // The pruning map falls back to Chunker's own world preview for worlds it can't read (Bedrock)
+            server.allow(worldInputPath, pruneDim ? path.join(this._sessionPath, "preview") : undefined);
             let url = pruneDim ? server.pruneUrl(worldInputPath, pruneDim) : server.url(worldInputPath);
             this.sendMessage({requestId: requestId, type: "response", output: {url: url}});
         } catch (e) {

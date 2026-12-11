@@ -15,6 +15,18 @@ const { Job } = require('./lib/job.cjs');
 const PUBLIC = path.join(__dirname, 'public');
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png' };
 
+async function dirSize(dir) {
+  let total = 0;
+  let entries = [];
+  try { entries = await fsp.readdir(dir, { withFileTypes: true }); } catch { return 0; }
+  for (const e of entries) {
+    const f = path.join(dir, e.name);
+    if (e.isDirectory()) total += await dirSize(f);
+    else if (e.isFile()) { try { total += (await fsp.stat(f)).size; } catch {} }
+  }
+  return total;
+}
+
 class PregenServer {
   constructor({ dataDir, log }) {
     this.dataDir = dataDir;
@@ -22,6 +34,7 @@ class PregenServer {
     this.logger = log || console;
     this.token = crypto.randomBytes(18).toString('hex');
     this.allowed = new Set();
+    this.previews = new Map();
     this.clients = new Set();
     this.mem = new Map();
     this.inflight = new Map();
@@ -57,7 +70,42 @@ class PregenServer {
     return `http://127.0.0.1:${this.port}/${this.token}/prune.html?dir=${encodeURIComponent(dir)}&dim=${encodeURIComponent(dim || 'minecraft:overworld')}`;
   }
 
-  allow(dir) { this.allowed.add(path.resolve(dir)); }
+  // previewDir: where Chunker writes its world preview (map.bin and region PNGs) for this world, used to map
+  // worlds this server can't read itself, such as Bedrock worlds.
+  allow(dir, previewDir) {
+    this.allowed.add(path.resolve(dir));
+    if (previewDir) this.previews.set(path.resolve(dir), path.resolve(previewDir));
+  }
+
+  // Chunker's preview summary: per dimension, the regions and which of their chunks exist.
+  async previewMap(dir) {
+    const pdir = this.previews.get(dir);
+    if (!pdir) return { ready: false };
+    let buf;
+    try { buf = await fsp.readFile(path.join(pdir, 'map.bin')); } catch { return { ready: false }; }
+    const dims = {};
+    let p = 0, total = 0;
+    const count = buf.readInt32LE(p); p += 4;
+    for (let w = 0; w < count; w++) {
+      const n = buf.readUInt16LE(p); p += 2;
+      const id = buf.toString('utf8', p, p + n); p += n;
+      p += 16; // bounds
+      const regions = [];
+      const rc = buf.readInt32LE(p); p += 4;
+      for (let r = 0; r < rc; r++) {
+        const rx = buf.readInt32LE(p), rz = buf.readInt32LE(p + 4); p += 8;
+        const chunks = Buffer.alloc(1024);
+        // Chunker's bit index is (x << 5) | z; the map uses x + z * 32
+        for (let bit = 0; bit < 1024; bit++) {
+          if (buf[p + (bit >> 3)] & (1 << (bit & 7))) { chunks[(bit >> 5) + (bit & 31) * 32] = 1; total++; }
+        }
+        p += 128;
+        regions.push({ rx, rz, sectors: chunks.toString('base64') });
+      }
+      dims[id] = { regions };
+    }
+    return { ready: true, dims, totalChunks: total, inputBytes: await dirSize(world.isBedrock(dir) ? path.join(dir, 'db') : dir) };
+  }
 
   // Per region, the size of every chunk in 4 KiB sectors (from the region header), for size estimates.
   async chunkSizes(dir, dim) {
@@ -86,6 +134,7 @@ class PregenServer {
       this.job = null;
     }
     this.allowed.delete(d);
+    this.previews.delete(d);
   }
 
   isRunning(dir) {
@@ -226,8 +275,17 @@ class PregenServer {
         return;
       }
       if (p === '/api/worlds') return this.send(res, 200, { worlds: [] });
+      if (p === '/api/pmap') return this.send(res, 200, await this.previewMap(this.checkDir(q.dir)));
+      if (p === '/api/ptile') {
+        const d = this.checkDir(q.dir), pdir = this.previews.get(d);
+        const dim = String(q.dim || ''), rx = Number(q.rx), rz = Number(q.rz);
+        if (!pdir || !/^[\w-]+:[\w-]+$/.test(dim) || !Number.isInteger(rx) || !Number.isInteger(rz)) return this.send(res, 404, { error: 'no tile' });
+        try { return this.send(res, 200, await fsp.readFile(path.join(pdir, `${dim.replace(':', '_')}.${rx}.${rz}.png`)), 'image/png'); } catch { return this.send(res, 404, { error: 'no tile' }); }
+      }
       if (p === '/api/world') {
-        const info = world.worldInfo(this.checkDir(q.dir));
+        const d = this.checkDir(q.dir);
+        if (world.isBedrock(d)) return this.send(res, 200, world.bedrockInfo(d));
+        const info = world.worldInfo(d);
         info.locked = false; // Chunker's working copy is never open in Minecraft
         return this.send(res, 200, info);
       }

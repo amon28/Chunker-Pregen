@@ -157,6 +157,25 @@ function worldInfo(dir) {
   };
 }
 
+// A Bedrock world (level.dat with an 8-byte header, little-endian NBT, chunks in db/). Players live in the
+// LevelDB, so only the name and spawn are read.
+function isBedrock(dir) {
+  return fs.existsSync(path.join(dir, 'db')) && fs.existsSync(path.join(dir, 'level.dat'));
+}
+function bedrockInfo(dir) {
+  let level = {};
+  try { level = nbt.parse(fs.readFileSync(path.join(dir, 'level.dat')).subarray(8), true); } catch {}
+  let name = level.LevelName;
+  try { name = fs.readFileSync(path.join(dir, 'levelname.txt'), 'utf8').trim() || name; } catch {}
+  const spawn = typeof level.SpawnX === 'number' && level.SpawnY < 32000
+    ? { x: level.SpawnX, y: level.SpawnY, z: level.SpawnZ, dim: 'minecraft:overworld' } : null;
+  return {
+    dir, folder: path.basename(dir), parent: path.dirname(dir), format: 'bedrock',
+    name: name || path.basename(dir), version: Array.isArray(level.lastOpenedWithVersion) ? level.lastOpenedWithVersion.slice(0, 3).join('.') : null,
+    hasIcon: false, spawn, players: [], dimensions: [], locked: false,
+  };
+}
+
 // Rewrite Data.LevelName inside level.dat (string payload is length-prefixed, so a splice is safe).
 function setLevelName(dir, newName) {
   const f = path.join(dir, 'level.dat');
@@ -176,4 +195,4 @@ function setLevelName(dir, newName) {
   return true;
 }
 
-module.exports = { MC_DIR, listWorlds, worldInfo, regionDir, isLocked, setLevelName, dimLabel };
+module.exports = { MC_DIR, listWorlds, worldInfo, regionDir, isLocked, setLevelName, dimLabel, isBedrock, bedrockInfo };

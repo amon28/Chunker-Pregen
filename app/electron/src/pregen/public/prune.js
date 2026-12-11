@@ -17,6 +17,9 @@ const S = {
   world: null, pregen: null,
   mode: 'off', areas: [], sel: -1, tool: 'draw',
   regions: new Map(), sizes: new Map(), loading: 0, loadTotal: 0,
+  // Map source: 'java' reads the Java region files; 'preview' uses Chunker's world preview (Bedrock worlds).
+  // sizes hold a per-chunk weight: 4 KiB sectors for Java, 1 per chunk for the preview (times unitBytes).
+  src: 'java', unitBytes: 4096, ratio: BEDROCK_RATIO,
   view: { x: 0, z: 0, scale: 0.25 }, grid: false,
 };
 
@@ -197,10 +200,27 @@ async function loadRegions(fit) {
   scheduleStats(); draw();
   let list;
   try {
-    const [l, sz] = await Promise.all([api(BASE + 'api/regions?' + qs({ dir: DIR, dim: S.dim })), api(BASE + 'api/sizes?' + qs({ dir: DIR, dim: S.dim }))]);
-    list = l;
-    if (gen !== loadGen) return;
-    for (const r of sz.regions) S.sizes.set(`${r.rx},${r.rz}`, b64(r.sectors));
+    if (S.src === 'preview') {
+      let pm;
+      for (;;) {
+        pm = await api(BASE + 'api/pmap?' + qs({ dir: DIR }));
+        if (gen !== loadGen) return;
+        if (pm.ready) break;
+        $('mapLoading').hidden = false;
+        $('mapLoadingText').textContent = 'Making world preview…';
+        await new Promise((r) => setTimeout(r, 2500));
+      }
+      const regs = (pm.dims[S.dim] || { regions: [] }).regions;
+      S.unitBytes = pm.totalChunks ? pm.inputBytes / pm.totalChunks : 0; S.ratio = 1;
+      list = { regions: regs.map((r) => ({ rx: r.rx, rz: r.rz, v: 'p' })) };
+      for (const r of regs) S.sizes.set(`${r.rx},${r.rz}`, b64(r.sectors));
+    } else {
+      const [l, sz] = await Promise.all([api(BASE + 'api/regions?' + qs({ dir: DIR, dim: S.dim })), api(BASE + 'api/sizes?' + qs({ dir: DIR, dim: S.dim }))]);
+      list = l;
+      if (gen !== loadGen) return;
+      S.unitBytes = 4096; S.ratio = BEDROCK_RATIO;
+      for (const r of sz.regions) S.sizes.set(`${r.rx},${r.rz}`, b64(r.sectors));
+    }
   } catch (e) { return toast(e.message); }
   for (const r of list.regions) S.regions.set(`${r.rx},${r.rz}`, { rx: r.rx, rz: r.rz, v: r.v, img: null, status: null });
   S.loadTotal = list.regions.length; S.loading = 0;
@@ -220,7 +240,7 @@ async function loadRegions(fit) {
 const dist2 = (r) => ((r.rx + 0.5) * 512 - S.view.x) ** 2 + ((r.rz + 0.5) * 512 - S.view.z) ** 2;
 async function fetchRegion(r, gen) {
   try {
-    const res = await fetch(BASE + 'api/region?' + qs({ dir: DIR, dim: S.dim, rx: r.rx, rz: r.rz, v: r.v }));
+    const res = await fetch(BASE + (S.src === 'preview' ? 'api/ptile?' : 'api/region?') + qs({ dir: DIR, dim: S.dim, rx: r.rx, rz: r.rz, v: r.v }));
     if (!res.ok) return;
     const st = res.headers.get('X-Status');
     const img = await createImageBitmap(await res.blob());
@@ -264,7 +284,7 @@ function recomputeStats() {
     for (let i = 0; i < 1024; i++) {
       const s = sec[i];
       if (!s) continue;
-      const b = s * 4096;
+      const b = s * S.unitBytes;
       all++; allB += b;
       let k = true;
       if (active) {
@@ -278,8 +298,10 @@ function recomputeStats() {
   $('stAll').textContent = fmt(all);
   $('stKept').textContent = active ? `${fmt(keep)} (${pct}%)` : fmt(keep);
   $('stGone').textContent = fmt(all - keep);
-  $('stSize').textContent = '~' + fmtBytes(keepB * BEDROCK_RATIO);
-  $('stSize').title = `About ${fmtBytes(keepB)} of Java chunk data is converted (of ${fmtBytes(allB)}).`;
+  $('stSize').textContent = keepB ? '~' + fmtBytes(keepB * S.ratio) : '-';
+  $('stSize').title = S.src === 'preview'
+    ? `Estimated from the input world's size (${fmtBytes(allB)} for this dimension's chunks).`
+    : `About ${fmtBytes(keepB)} of Java chunk data is converted (of ${fmtBytes(allB)}).`;
 }
 
 // ===================================================================== map drawing
@@ -576,6 +598,7 @@ setTool('draw');
 renderSide();
 (async () => {
   try { S.world = await api(BASE + 'api/world?' + qs({ dir: DIR })); } catch (e) { toast(e.message); }
+  if (S.world && S.world.format === 'bedrock') S.src = 'preview';
   try {
     const st = (await api(BASE + 'api/job')).state;
     if (st && st.params && String(st.sourceDir).toLowerCase() === String(DIR).toLowerCase()) S.pregen = st.params;
