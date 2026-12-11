@@ -17,4 +17,11 @@ public class ColumnWriter extends com.hivemc.chunker.conversion.encoding.bedrock
     public BedrockChunkWriter createChunkWriter(ChunkerColumn column) {
         return new ChunkWriter(converter, resolvers, database, dimension, column);
     }
+
+    @Override
+    protected byte getBlendingVersion() {
+        // Bedrock 1.26.70 writes blending version 12 in the chunks it generates itself. An older version makes the
+        // game reshape terrain it generates next to converted chunks, which leaves a visible seam at the edge.
+        return 12;
+    }
 }
