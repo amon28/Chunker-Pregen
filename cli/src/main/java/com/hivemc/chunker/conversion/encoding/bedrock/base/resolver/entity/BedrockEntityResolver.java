@@ -4,11 +4,15 @@ import com.hivemc.chunker.conversion.encoding.base.Version;
 import com.hivemc.chunker.conversion.encoding.base.resolver.entity.EmptyEntityHandler;
 import com.hivemc.chunker.conversion.encoding.base.resolver.entity.EntityResolver;
 import com.hivemc.chunker.conversion.encoding.bedrock.base.resolver.BedrockResolvers;
+import com.hivemc.chunker.conversion.encoding.bedrock.base.resolver.entity.handlers.BedrockContainerEntityHandler;
 import com.hivemc.chunker.conversion.encoding.bedrock.base.resolver.entity.handlers.BedrockCushionEntityHandler;
+import com.hivemc.chunker.conversion.intermediate.column.entity.ChestMinecartEntity;
+import com.hivemc.chunker.conversion.intermediate.column.entity.HopperMinecartEntity;
 import com.hivemc.chunker.conversion.encoding.bedrock.base.resolver.entity.handlers.BedrockEntityHandler;
 import com.hivemc.chunker.conversion.encoding.bedrock.base.resolver.entity.handlers.BedrockHangingEntityHandler;
 import com.hivemc.chunker.conversion.encoding.bedrock.base.resolver.entity.handlers.BedrockItemFrameEntityHandler;
 import com.hivemc.chunker.conversion.encoding.bedrock.base.resolver.entity.handlers.BedrockPaintingEntityHandler;
+import com.hivemc.chunker.conversion.encoding.bedrock.base.resolver.entity.handlers.BedrockVillagerEntityHandler;
 import com.hivemc.chunker.conversion.intermediate.column.entity.GlowItemFrameEntity;
 import com.hivemc.chunker.conversion.intermediate.column.entity.type.ChunkerEntityType;
 import com.hivemc.chunker.conversion.intermediate.column.entity.type.ChunkerVanillaEntityType;
@@ -46,6 +50,14 @@ public class BedrockEntityResolver extends EntityResolver<BedrockResolvers, Comp
         if (version.isGreaterThanOrEqual(1, 26, 40)) {
             register(new BedrockCushionEntityHandler());
         }
+
+        // Container minecarts (items + loot tables)
+        boolean lootTables = resolvers.converter().shouldProcessLootTables();
+        register(new BedrockContainerEntityHandler<>(ChunkerVanillaEntityType.CHEST_MINECART, ChestMinecartEntity.class, ChestMinecartEntity::new, "+minecraft:chest_minecart", lootTables));
+        register(new BedrockContainerEntityHandler<>(ChunkerVanillaEntityType.HOPPER_MINECART, HopperMinecartEntity.class, HopperMinecartEntity::new, "+minecraft:hopper_minecart", lootTables));
+
+        // Villagers (villager_v2)
+        register(new BedrockVillagerEntityHandler());
     }
 
     @Override

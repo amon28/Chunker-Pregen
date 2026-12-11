@@ -26,12 +26,26 @@ import java.util.Optional;
 public class JavaDecoratedPotBlockEntityHandler extends BlockEntityHandler<JavaResolvers, CompoundTag, DecoratedPotBlockEntity> implements CustomItemNBTBlockEntityHandler<JavaResolvers, DecoratedPotBlockEntity> {
     private static final List<String> SIDES = List.of("back", "left", "right", "front");
 
+    private final boolean enableLootTables;
+
     public JavaDecoratedPotBlockEntityHandler() {
+        this(true);
+    }
+
+    public JavaDecoratedPotBlockEntityHandler(boolean enableLootTables) {
         super("minecraft:decorated_pot", DecoratedPotBlockEntity.class, DecoratedPotBlockEntity::new);
+        this.enableLootTables = enableLootTables;
     }
 
     @Override
     public void read(@NotNull JavaResolvers resolvers, @NotNull CompoundTag input, @NotNull DecoratedPotBlockEntity value) {
+        // Loot table (trial chamber pots), read first as the sherd logic below may return early
+        String lootTable = input.getString("LootTable", null);
+        if (enableLootTables && lootTable != null && !lootTable.isEmpty()) {
+            value.setLootTable(lootTable);
+            value.setLootTableSeed(input.getLong("LootTableSeed", 0L));
+        }
+
         String tagName = input.contains("sherds") ? "sherds" : "shards";
         List<String> sherds = resolvers.dataVersion().getVersion().isGreaterThanOrEqual(26, 3, 0)
                 ? readSherdMap(input.getCompound(tagName))
@@ -79,6 +93,14 @@ public class JavaDecoratedPotBlockEntityHandler extends BlockEntityHandler<JavaR
         if (resolvers.dataVersion().getVersion().isGreaterThanOrEqual(1, 20, 3)) {
             if (value.getItem() != null && !value.getItem().getIdentifier().isAir()) {
                 resolvers.writeItem(value.getItem()).ifPresent(item -> output.put("item", item));
+            }
+        }
+
+        // Loot table
+        if (enableLootTables && value.getLootTable() != null && !value.getLootTable().isEmpty()) {
+            output.put("LootTable", value.getLootTable());
+            if (value.getLootTableSeed() != 0L) {
+                output.put("LootTableSeed", value.getLootTableSeed());
             }
         }
     }

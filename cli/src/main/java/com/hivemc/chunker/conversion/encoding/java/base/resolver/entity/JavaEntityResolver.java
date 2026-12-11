@@ -4,11 +4,15 @@ import com.hivemc.chunker.conversion.encoding.base.Version;
 import com.hivemc.chunker.conversion.encoding.base.resolver.entity.EmptyEntityHandler;
 import com.hivemc.chunker.conversion.encoding.base.resolver.entity.EntityResolver;
 import com.hivemc.chunker.conversion.encoding.java.base.resolver.JavaResolvers;
+import com.hivemc.chunker.conversion.encoding.java.base.resolver.entity.handlers.JavaContainerEntityHandler;
 import com.hivemc.chunker.conversion.encoding.java.base.resolver.entity.handlers.JavaCushionEntityHandler;
+import com.hivemc.chunker.conversion.intermediate.column.entity.ChestMinecartEntity;
+import com.hivemc.chunker.conversion.intermediate.column.entity.HopperMinecartEntity;
 import com.hivemc.chunker.conversion.encoding.java.base.resolver.entity.handlers.JavaEntityHandler;
 import com.hivemc.chunker.conversion.encoding.java.base.resolver.entity.handlers.JavaHangingEntityHandler;
 import com.hivemc.chunker.conversion.encoding.java.base.resolver.entity.handlers.JavaItemFrameEntityHandler;
 import com.hivemc.chunker.conversion.encoding.java.base.resolver.entity.handlers.JavaPaintingEntityHandler;
+import com.hivemc.chunker.conversion.encoding.java.base.resolver.entity.handlers.JavaVillagerEntityHandler;
 import com.hivemc.chunker.conversion.intermediate.column.entity.GlowItemFrameEntity;
 import com.hivemc.chunker.conversion.intermediate.column.entity.type.ChunkerEntityType;
 import com.hivemc.chunker.conversion.intermediate.column.entity.type.ChunkerVanillaEntityType;
@@ -44,6 +48,14 @@ public class JavaEntityResolver extends EntityResolver<JavaResolvers, CompoundTa
         if (version.isGreaterThanOrEqual(26, 3, 0)) {
             register(new JavaCushionEntityHandler());
         }
+
+        // Container minecarts (items + loot tables)
+        boolean lootTables = resolvers.converter().shouldProcessLootTables();
+        register(new JavaContainerEntityHandler<>(ChunkerVanillaEntityType.CHEST_MINECART, ChestMinecartEntity.class, ChestMinecartEntity::new, lootTables));
+        register(new JavaContainerEntityHandler<>(ChunkerVanillaEntityType.HOPPER_MINECART, HopperMinecartEntity.class, HopperMinecartEntity::new, lootTables));
+
+        // Villagers (become jobless, nitwits stay nitwits)
+        register(new JavaVillagerEntityHandler());
     }
 
     @Override

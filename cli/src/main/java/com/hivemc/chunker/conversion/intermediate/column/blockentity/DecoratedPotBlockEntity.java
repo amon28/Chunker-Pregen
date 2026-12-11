@@ -17,6 +17,45 @@ public class DecoratedPotBlockEntity extends BlockEntity {
     private ChunkerItemStackIdentifier front = ChunkerVanillaItemType.BRICK;
     @Nullable
     private ChunkerItemStack item;
+    @Nullable
+    private String lootTable;
+    private long lootTableSeed;
+
+    /**
+     * Get the loot table (Java/Chunker format, e.g. minecraft:pots/trial_chambers/corridor) used when the pot breaks.
+     *
+     * @return the loot table or null if none.
+     */
+    public @Nullable String getLootTable() {
+        return lootTable;
+    }
+
+    /**
+     * Set the loot table (Java/Chunker format) used when the pot breaks.
+     *
+     * @param lootTable the loot table or null if none.
+     */
+    public void setLootTable(@Nullable String lootTable) {
+        this.lootTable = lootTable;
+    }
+
+    /**
+     * Get the seed used for the loot table.
+     *
+     * @return the seed, 0 if random.
+     */
+    public long getLootTableSeed() {
+        return lootTableSeed;
+    }
+
+    /**
+     * Set the seed used for the loot table.
+     *
+     * @param lootTableSeed the seed, 0 if random.
+     */
+    public void setLootTableSeed(long lootTableSeed) {
+        this.lootTableSeed = lootTableSeed;
+    }
 
     /**
      * Get the item which is stored inside the decorated pot.
@@ -113,11 +152,11 @@ public class DecoratedPotBlockEntity extends BlockEntity {
         if (this == o) return true;
         if (!(o instanceof DecoratedPotBlockEntity that)) return false;
         if (!super.equals(o)) return false;
-        return Objects.equals(getBack(), that.getBack()) && Objects.equals(getLeft(), that.getLeft()) && Objects.equals(getRight(), that.getRight()) && Objects.equals(getFront(), that.getFront());
+        return Objects.equals(getBack(), that.getBack()) && Objects.equals(getLeft(), that.getLeft()) && Objects.equals(getRight(), that.getRight()) && Objects.equals(getFront(), that.getFront()) && Objects.equals(getLootTable(), that.getLootTable()) && getLootTableSeed() == that.getLootTableSeed();
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(super.hashCode(), getBack(), getLeft(), getRight(), getFront());
+        return Objects.hash(super.hashCode(), getBack(), getLeft(), getRight(), getFront(), getLootTable(), getLootTableSeed());
     }
 }

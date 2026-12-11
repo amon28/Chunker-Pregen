@@ -19,12 +19,26 @@ import java.util.List;
  * Handler for decorated pots.
  */
 public class BedrockDecoratedPotBlockEntityHandler extends BlockEntityHandler<BedrockResolvers, CompoundTag, DecoratedPotBlockEntity> {
+    private final boolean enableLootTables;
+
     public BedrockDecoratedPotBlockEntityHandler() {
+        this(true);
+    }
+
+    public BedrockDecoratedPotBlockEntityHandler(boolean enableLootTables) {
         super("DecoratedPot", DecoratedPotBlockEntity.class, DecoratedPotBlockEntity::new);
+        this.enableLootTables = enableLootTables;
     }
 
     @Override
     public void read(@NotNull BedrockResolvers resolvers, @NotNull CompoundTag input, @NotNull DecoratedPotBlockEntity value) {
+        // Loot table, read first as the sherd logic below may return early
+        String lootTable = input.getString("LootTable", null);
+        if (enableLootTables && lootTable != null && !lootTable.isEmpty()) {
+            value.setLootTable(BedrockRandomizableContainerBlockEntityHandler.bedrockLootTableToChunker(lootTable));
+            value.setLootTableSeed(input.getInt("LootTableSeed", 0));
+        }
+
         String tagName = input.contains("sherds") ? "sherds" : "shards";
         List<String> sherds = input.getListValues(tagName, StringTag.class, null);
         if (sherds != null && !sherds.isEmpty()) {
@@ -66,6 +80,15 @@ public class BedrockDecoratedPotBlockEntityHandler extends BlockEntityHandler<Be
         if (resolvers.dataVersion().getVersion().isGreaterThanOrEqual(1, 20, 50)) {
             if (value.getItem() != null && !value.getItem().getIdentifier().isAir()) {
                 resolvers.writeItem(value.getItem()).ifPresent(item -> output.put("item", item));
+            }
+        }
+
+        // Loot table (dropped when the pot is broken)
+        if (enableLootTables && value.getLootTable() != null && !value.getLootTable().isEmpty()
+                && !BedrockRandomizableContainerBlockEntityHandler.UNSUPPORTED_LOOT_TABLES.contains(value.getLootTable())) {
+            output.put("LootTable", BedrockRandomizableContainerBlockEntityHandler.chunkerLootTableToBedrock(value.getLootTable()));
+            if (value.getLootTableSeed() != 0L) {
+                output.put("LootTableSeed", (int) value.getLootTableSeed());
             }
         }
     }
