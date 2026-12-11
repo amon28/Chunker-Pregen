@@ -10,7 +10,10 @@ import com.hivemc.chunker.nbt.tags.collection.ListTag;
 import com.hivemc.chunker.nbt.tags.primitive.StringTag;
 import org.jetbrains.annotations.NotNull;
 
+import com.hivemc.chunker.nbt.tags.Tag;
+
 import java.util.List;
+import java.util.Map;
 
 /**
  * Handler for Bedrock villagers (minecraft:villager_v2).
@@ -32,6 +35,15 @@ public class BedrockVillagerEntityHandler extends EntityHandler<BedrockResolvers
         value.setBaby(input.getByte("IsBaby", (byte) 0) != 0);
         String name = input.getString("CustomName", null);
         value.setCustomName(name == null || name.isEmpty() ? null : name);
+    }
+
+    private static CompoundTag attribute(String name, float base, float min, float max) {
+        CompoundTag tag = new CompoundTag(4);
+        tag.put("Base", base);
+        tag.put("DefaultMax", max);
+        tag.put("DefaultMin", min);
+        tag.put("Name", name);
+        return tag;
     }
 
     @Override
@@ -63,6 +75,14 @@ public class BedrockVillagerEntityHandler extends EntityHandler<BedrockResolvers
             output.put("Variant", value.isNitwit() ? NITWIT_VARIANT : 0);
         }
         output.put("Persistent", (byte) 1);
+
+        // Attributes, as the game saves them for a villager. Without "minecraft:movement" the villager doesn't
+        // get its normal 0.5 speed and runs around far too fast.
+        ListTag<CompoundTag, Map<String, Tag<?>>> attributes = new ListTag<>(TagType.COMPOUND, 3);
+        attributes.add(attribute("minecraft:health", 20.0f, 0.0f, 20.0f));
+        attributes.add(attribute("minecraft:follow_range", 128.0f, 0.0f, 2048.0f));
+        attributes.add(attribute("minecraft:movement", 0.5f, 0.0f, Float.MAX_VALUE));
+        output.put("Attributes", attributes);
 
         if (value.getCustomName() != null) {
             output.put("CustomName", value.getCustomName());
