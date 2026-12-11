@@ -20,6 +20,15 @@ A fork of [HiveGamesOSS/Chunker](https://github.com/HiveGamesOSS/Chunker) (MIT l
 This builds the converter if needed (Java 25 or newer), installs the app's packages, and opens the
 Chunker app. Close the window and press Ctrl+C in the terminal to stop it.
 
+Build a standalone, portable `Chunker <version>.exe` (needs Java 25 as `JAVA_HOME`; about 6 minutes):
+
+```powershell
+$env:JAVA_HOME = 'C:\Program Files\Eclipse Adoptium\jdk-25.0.1.8-hotspot'
+.\gradlew.bat :app:build
+```
+
+The exe lands in `build\libs\windows\`. It includes its own Java, so it runs on PCs without Java.
+
 Command-line conversion without the app:
 
 ```powershell
