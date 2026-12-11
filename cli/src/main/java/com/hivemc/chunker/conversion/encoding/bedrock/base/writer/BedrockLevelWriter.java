@@ -114,6 +114,17 @@ public class BedrockLevelWriter implements LevelWriter, BedrockReaderWriter {
     }
 
     /**
+     * Whether a chunk coordinate can belong to a real chunk: the world border is at 30 million blocks (1,875,000
+     * chunks), so 2^21 chunks leaves room for worlds that go slightly past it.
+     *
+     * @param chunkCoordinate the chunk X or Z read from a key.
+     * @return true if it is within range.
+     */
+    private static boolean isChunkCoordinate(int chunkCoordinate) {
+        return chunkCoordinate >= -(1 << 21) && chunkCoordinate <= (1 << 21);
+    }
+
+    /**
      * Remap any existing LevelDB fields to retain the information.
      *
      * @throws IOException if it failed to remap the database.
@@ -146,6 +157,11 @@ public class BedrockLevelWriter implements LevelWriter, BedrockReaderWriter {
                 // Read co-ordinates
                 int x = buffer.getInt();
                 int z = buffer.getInt();
+
+                // Named keys can share a chunk key's length (scoreboard, mobevents, BiomeData, poi.0.regions...).
+                // Their text reads as coordinates far outside the world border, which real chunks never have, so
+                // leave them untouched instead of pruning them or reporting an unknown dimension.
+                if (!isChunkCoordinate(x) || !isChunkCoordinate(z)) continue;
 
                 // Read dimension
                 Dimension dimension = Dimension.OVERWORLD;
